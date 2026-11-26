@@ -92,6 +92,10 @@ else
   echo "note  no release tag yet: version from Config/Base.xcconfig (scripts/release.sh tags one)"
 fi
 step "build Release ($(git rev-parse --short HEAD))"
+# Start from no app, so it is always signed again. Xcode renews the development profile when
+# it expires and copies the new one into an app it then leaves unsigned if no code changed,
+# which breaks the seal ("a sealed resource is missing or invalid").
+rm -rf "$derived/Build/Products/Release/Tenure.app"
 if ! xcodebuild -project Tenure.xcodeproj -scheme Tenure \
   -configuration Release -derivedDataPath "$derived" -allowProvisioningUpdates \
   ${build_settings[@]+"${build_settings[@]}"} build >"$log" 2>&1; then
