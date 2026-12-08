@@ -1,6 +1,20 @@
 {
   "releases" : [
     {
+      "code" : "26120101",
+      "date" : "2026-12-08",
+      "fixed" : [
+
+      ],
+      "improved" : [
+
+      ],
+      "new" : [
+        "Add HTML export and group Markdown export by month"
+      ],
+      "version" : "26.12.01"
+    },
+    {
       "code" : "26110109",
       "date" : "2026-11-18",
       "fixed" : [
