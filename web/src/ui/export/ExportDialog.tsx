@@ -6,15 +6,22 @@ import {
   exportYear,
   exportYears,
   fileName,
-  type MarkdownOptions,
 } from '../../domain/markdownExport'
+import type { MarkdownOptions } from '../../domain/exportOutline'
+import { htmlAll, htmlBoard, htmlYear } from '../../domain/htmlExport'
 import type { Board, Entry } from '../../domain/model'
 import { Dialog } from '../components/Dialog'
 import { Icon } from '../components/Icon'
 
 type Scope = 'board' | 'year' | 'all'
+type Format = 'markdown' | 'html'
 
-/** Markdown for a CV or a review: this board, one year, or everything. */
+const formats: Record<Format, { label: string; extension: string; mime: string }> = {
+  markdown: { label: 'Markdown', extension: 'md', mime: 'text/markdown;charset=utf-8' },
+  html: { label: 'HTML', extension: 'html', mime: 'text/html;charset=utf-8' },
+}
+
+/** Markdown or HTML for a CV or a review: this board, one year, or everything. */
 export function ExportDialog(props: {
   boards: readonly Board[]
   entries: readonly Entry[]
@@ -27,6 +34,7 @@ export function ExportDialog(props: {
     props.entries.filter((e) => props.boards.some((b) => b.id === e.boardId)),
   )
   const [scope, setScope] = useState<Scope>(props.board ? 'board' : 'all')
+  const [format, setFormat] = useState<Format>('markdown')
   const [year, setYear] = useState(years[0] ?? props.today.year)
   const [options, setOptions] = useState<MarkdownOptions>({
     story: true,
@@ -35,11 +43,14 @@ export function ExportDialog(props: {
   })
   const [copied, setCopied] = useState(false)
 
-  const { title, markdown } = (() => {
+  const html = format === 'html'
+  const { title, text } = (() => {
     if (scope === 'board' && props.board) {
       return {
         title: props.board.name,
-        markdown: exportBoard(props.board, props.entries, props.today, options),
+        text: html
+          ? htmlBoard(props.board, props.entries, props.today, options)
+          : exportBoard(props.board, props.entries, props.today, options),
       }
     }
     if (scope === 'year') {
@@ -47,26 +58,30 @@ export function ExportDialog(props: {
       const name = props.board ? `${props.board.name} ${year}` : `Tenure ${year}`
       return {
         title: name,
-        markdown: exportYear(year, props.boards, props.entries, props.today, options, boardId),
+        text: html
+          ? htmlYear(year, props.boards, props.entries, props.today, options, boardId)
+          : exportYear(year, props.boards, props.entries, props.today, options, boardId),
       }
     }
     return {
       title: 'Tenure',
-      markdown: exportAll(props.boards, props.entries, props.today, options),
+      text: html
+        ? htmlAll(props.boards, props.entries, props.today, options)
+        : exportAll(props.boards, props.entries, props.today, options),
     }
   })()
 
   const download = () => {
-    const url = URL.createObjectURL(new Blob([markdown], { type: 'text/markdown;charset=utf-8' }))
+    const url = URL.createObjectURL(new Blob([text], { type: formats[format].mime }))
     const anchor = document.createElement('a')
     anchor.href = url
-    anchor.download = `${fileName(title)}.md`
+    anchor.download = `${fileName(title)}.${formats[format].extension}`
     anchor.click()
     URL.revokeObjectURL(url)
   }
 
   const copy = async () => {
-    await navigator.clipboard.writeText(markdown)
+    await navigator.clipboard.writeText(text)
     setCopied(true)
   }
 
@@ -82,7 +97,7 @@ export function ExportDialog(props: {
   )
 
   return (
-    <Dialog title="Export as Markdown" onClose={props.onClose}>
+    <Dialog title="Export" onClose={props.onClose}>
       <fieldset className="choice">
         <legend className="section-title">What</legend>
         {props.board && (
@@ -112,6 +127,22 @@ export function ExportDialog(props: {
         </label>
       </fieldset>
       <fieldset className="choice">
+        <legend className="section-title">Format</legend>
+        {(Object.keys(formats) as Format[]).map((value) => (
+          <label key={value} className="check">
+            <input
+              type="radio"
+              checked={format === value}
+              onChange={() => {
+                setFormat(value)
+                setCopied(false)
+              }}
+            />
+            {formats[value].label}
+          </label>
+        ))}
+      </fieldset>
+      <fieldset className="choice">
         <legend className="section-title">Include</legend>
         {option('story', 'Story')}
         {option('metrics', 'Metrics')}
@@ -120,7 +151,7 @@ export function ExportDialog(props: {
       <textarea
         className="field export-preview"
         readOnly
-        value={markdown}
+        value={text}
         rows={10}
         aria-label="Preview"
       />
@@ -134,7 +165,7 @@ export function ExportDialog(props: {
         </button>
         <button type="button" className="button button-primary" onClick={download}>
           <Icon name="download" />
-          Download .md
+          Download .{formats[format].extension}
         </button>
       </div>
     </Dialog>

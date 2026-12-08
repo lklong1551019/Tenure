@@ -110,6 +110,7 @@ public struct YearExportDraft: Identifiable, Sendable, Equatable {
     /// Nil exports every board.
     public var boardId: UUID?
     public var options = MarkdownOptions()
+    public var format = ExportFormat.markdown
 }
 
 /// The import sheet's choices: the pasted or loaded text, the target board, and the kind.
@@ -120,12 +121,13 @@ public struct ImportDraft: Identifiable, Sendable, Equatable {
     public var type: EntryType = .dev
 }
 
-/// A Markdown file waiting for the save panel.
+/// A Markdown or HTML file waiting for the save panel.
 public struct ExportFile: Identifiable, Sendable, Equatable {
     public let id = UUID()
     /// Without the extension.
     public let name: String
     public let text: String
+    public var format = ExportFormat.markdown
 }
 
 @MainActor
@@ -438,14 +440,14 @@ public final class BoardViewModel {
     public var canExport: Bool { !liveEntries.isEmpty }
 
     /// The selected board, or every board on All tasks.
-    public func exportCurrent() {
+    public func exportCurrent(as format: ExportFormat = .markdown) {
         let today = DayDate(actions.now().date)
         if let board = selectedBoard {
-            let text = MarkdownExport.board(board, entries: liveEntries, exportedOn: today)
-            exportFile = ExportFile(name: MarkdownExport.fileName(board.name), text: text)
+            let text = format.board(board, entries: liveEntries, exportedOn: today)
+            exportFile = ExportFile(name: MarkdownExport.fileName(board.name), text: text, format: format)
         } else {
-            let text = MarkdownExport.all(boards: boards, entries: liveEntries, exportedOn: today)
-            exportFile = ExportFile(name: "Tenure", text: text)
+            let text = format.all(boards: boards, entries: liveEntries, exportedOn: today)
+            exportFile = ExportFile(name: "Tenure", text: text, format: format)
         }
     }
 
@@ -473,7 +475,7 @@ public final class BoardViewModel {
 
     /// `draft` is the sheet's edited copy of `yearExport`.
     public func exportYear(_ draft: YearExportDraft) {
-        let text = MarkdownExport.year(
+        let text = draft.format.year(
             draft.year,
             boards: boards,
             entries: liveEntries,
@@ -484,7 +486,7 @@ public final class BoardViewModel {
         let boardName = draft.boardId.flatMap { id in boards.first { $0.id == id }?.name }
         let name = [boardName ?? "Tenure", String(draft.year)].joined(separator: " ")
         yearExport = nil
-        exportFile = ExportFile(name: MarkdownExport.fileName(name), text: text)
+        exportFile = ExportFile(name: MarkdownExport.fileName(name), text: text, format: draft.format)
     }
 
     /// Called by the view once the save panel has written the file, or failed to.

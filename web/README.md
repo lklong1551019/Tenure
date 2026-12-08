@@ -5,7 +5,7 @@ in Google Drive. Built into `site/app/` by `.github/workflows/pages.yml`.
 
 ## Scope
 
-The web app: sign-in, sync, boards and tasks, editing, Markdown export.
+The web app: sign-in, sync, boards and tasks, editing, Markdown and HTML export.
 
 ## Owns
 
@@ -25,5 +25,5 @@ React, react-router-dom. Google Identity Services, loaded at run time from accou
 ## Tests
 
 `npm run check`: Vitest against the Swift fixtures (codec, merge, fingerprint, query, search,
-export), the store, sync with an in-memory Drive, the Drive client, editor drafts, and the
-story Markdown parser.
+Markdown and HTML export, story text), the store, sync with an in-memory Drive, the Drive
+client, editor drafts, and the story Markdown parser.

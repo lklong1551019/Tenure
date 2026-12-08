@@ -1,6 +1,7 @@
 import AppKit
 import BoardFeature
 import DesignSystem
+import Domain
 import EntryEditorFeature
 import SearchFeature
 import SettingsFeature
@@ -46,7 +47,9 @@ struct TenureApp: App {
                 Button("Export Board as Markdown...") { model.board?.exportCurrent() }
                     .keyboardShortcut("e", modifiers: [.command, .shift])
                     .disabled(!(model.board?.canExport ?? false))
-                Button("Export a Year as Markdown...") { model.board?.beginYearExport() }
+                Button("Export Board as HTML...") { model.board?.exportCurrent(as: .html) }
+                    .disabled(!(model.board?.canExport ?? false))
+                Button("Export a Year...") { model.board?.beginYearExport() }
                     .disabled(!(model.board?.canExport ?? false))
                 Button("Copy Task as Markdown") { model.board?.copySelectedEntry() }
                     .keyboardShortcut("c", modifiers: [.command, .shift])

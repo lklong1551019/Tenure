@@ -31,10 +31,12 @@ The rules that touch the file are ports of the Swift code, kept line for line wh
 | `domain/fingerprint.ts` | `SnapshotFingerprint` in `Domain/Sources/Sync/SyncTypes.swift` |
 | `domain/ledgerStore.ts` | `Domain/Sources/Store/LedgerStore.swift` |
 | `domain/sync/syncLedger.ts`, `remoteCheck.ts` | `Domain/Sources/Sync/SyncLedger.swift`, `RemoteLedgerCheck.swift` |
-| `domain/query.ts`, `search.ts`, `markdownExport.ts` | `EntryQuery`, `EntrySearch`, `MarkdownExport` |
+| `domain/query.ts`, `search.ts` | `EntryQuery`, `EntrySearch` |
+| `domain/exportOutline.ts`, `markdownExport.ts`, `htmlExport.ts`, `htmlTemplate.ts` | `Domain/Sources/Export/*` |
+| `domain/inlineMarkdown.ts` | `InlineMarkdown` |
 | `data/driveClient.ts`, `httpTransport.ts` | `Data/DriveSync/Sources/DriveClient.swift`, `HTTPTransport.swift` |
 | `ui/editor/drafts.ts` | `BoardDraft`, `EntryEditorViewModel` |
-| `ui/components/inlineMarkdown.ts` | `StoryText` in `Board/Sources/Display.swift` |
+| `ui/components/inlineMarkdown.ts` (links limited to http and https) | `StoryText` in `Board/Sources/Display.swift` |
 
 So a file the web writes is byte for byte what the Mac would write for the same data
 (pretty-printed, sorted keys, `"key" : value`), a newer format version is refused, decoding

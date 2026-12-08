@@ -5,7 +5,7 @@ Layer: presentation. SPM target: `BoardFeature`.
 ## Scope
 
 The main window: board sidebar, tasks as a grid or a table beside the selected task's story
-(40/60, draggable, double-click the divider to reset), the board sheet, and Markdown export.
+(40/60, draggable, double-click the divider to reset), the board sheet, and Markdown or HTML export.
 Sorted by date, the grid and the table group tasks under month headings (`EntryGroup`, pinned
 in the grid); a card then shows its date without the year. A card's last line holds the link
 as a ticket key in the accent color (`LinkLabel`: "PLA-6165", else "host · last part"), the
@@ -27,7 +27,8 @@ cannot be hidden.
   other than http and https stay plain text, and clicks go through `BoardActions.openLink`) and
   `StorySection` (each story part's symbol and tint)
 - `ShortcutsView` (Help > Keyboard Shortcuts, Cmd-/) and the sidebar `ShortcutHint`
-- Export: `YearExportDraft`, `ExportFile`, `YearExportView`, `MarkdownDocument` (save panel)
+- Export: `YearExportDraft` (with its `ExportFormat`), `ExportFile`, `YearExportView`,
+  `ExportDocument` (save panel, `.md` or `.html`)
 - Import: `ImportDraft`, `ImportTasksView` (paste or open a CSV/TSV, pick board and kind,
   preview every row, import the ready ones in one write; File > Import Tasks, Shift-Cmd-I)
 
@@ -43,6 +44,7 @@ Domain, DesignSystem
 
 `BoardFeatureTests` (16 tests): board order and filtering, reveal across boards and filters,
 selection fallback, board draft validation and save, failed save, new task target, board and
-year export, copying a task, the summary line, HTML tags read as Markdown, the year filter (per-board counts, summary, reset), story links limited to http and
-https, importing ready rows onto the chosen board, month groups, when board names show, and
-link labels.
+year export (Markdown and HTML), copying a task, the summary line, HTML tags read as Markdown,
+the year filter (per-board counts, summary, reset), story links limited to http and https,
+importing ready rows onto the chosen board, month groups, when board names show, and link
+labels.

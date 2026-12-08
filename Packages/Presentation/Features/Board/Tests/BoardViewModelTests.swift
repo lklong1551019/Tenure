@@ -171,8 +171,13 @@ struct BoardViewModelTests {
         model.selection = .board(b.id)
         model.exportCurrent()
         #expect(model.exportFile?.name == "B")
-        #expect(model.exportFile?.text.contains("## Onboarding") == true)
+        #expect(model.exportFile?.text.contains("Onboarding") == true)
         #expect(model.exportFile?.text.contains("CI pipeline") == false)
+        #expect(model.exportFile?.format == .markdown)
+        model.exportCurrent(as: .html)
+        #expect(model.exportFile?.name == "B")
+        #expect(model.exportFile?.format == .html)
+        #expect(model.exportFile?.text.hasPrefix("<!DOCTYPE html>") == true)
         model.finishExport(.success(()))
         #expect(model.exportFile == nil)
         #expect(model.toast == "Exported")
@@ -191,7 +196,15 @@ struct BoardViewModelTests {
         model.exportYear(draft)
         #expect(model.yearExport == nil)
         #expect(model.exportFile?.name == "A 2018")
-        #expect(model.exportFile?.text.contains("### CI pipeline") == true)
+        #expect(model.exportFile?.text.contains("CI pipeline") == true)
+        #expect(model.exportFile?.format == .markdown)
+
+        model.beginYearExport()
+        draft = try #require(model.yearExport)
+        draft.format = .html
+        model.exportYear(draft)
+        #expect(model.exportFile?.format == .html)
+        #expect(model.exportFile?.text.contains("<title>2025</title>") == true)
     }
 
     @Test func copiesTheSelectedTask() {

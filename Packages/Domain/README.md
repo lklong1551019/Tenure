@@ -23,7 +23,12 @@ change them, and how two copies merge and sync.
 - `TaskImport`: rows pasted from a spreadsheet (TSV, or CSV; quoted cells may span lines) or
   a file, read as name, link or note, date, end date, each checked (missing or unreadable
   date, end before start, already on the board) and turned into tasks
-- `MarkdownExport`: a board, a year, every board, or one task as Markdown; metric change (`-44%`)
+- Export: `ExportFormat` (Markdown or HTML, one call for either), `ExportOutline` (boards,
+  then months, then tasks; short dates inside a year; ticket keys from links; which tasks are
+  written up and which are one line), `MarkdownExport` (a board, a year, every board, or one
+  task), `HTMLExport` and `HTMLTemplate` (one self-contained page with contents, summary, and
+  a filter; user text escaped, links only plain http and https), `InlineMarkdown` (story text
+  as the apps read it); metric change (`-44%`)
 - `Release` (one published build: version, build code, notes; "26.11.01 - 26110103"),
   `UpdateCheck` (decode the published changelog: at most 256 KB, `YY.MM.NN` versions and
   eight-digit codes only, at most 20 newer releases shown; compare build codes), `ReleaseFeedPort`
@@ -43,9 +48,9 @@ Nothing.
 
 ## Tests
 
-`DomainTests` (45 tests): model round trips and tolerance, out-of-range years, merge rules,
+`DomainTests` (61 tests): model round trips and tolerance, out-of-range years, merge rules,
 store stamping, cascade delete, failed saves and batch saves, query sort and filters (year
-included), search ranking, Markdown export, task import (TSV, CSV, quoted cells, dates, row
+included), search ranking, Markdown and HTML export, inline Markdown, task import (TSV, CSV, quoted cells, dates, row
 checks), update check (build code order, later builds of a version, tolerant changelog,
 malformed entries, size limit), two-Mac sync with an in-memory remote (convergence, deletes,
 interleaved uploads, refused remotes, error mapping).

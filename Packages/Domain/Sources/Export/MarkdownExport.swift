@@ -1,43 +1,24 @@
 import Foundation
 
-/// What a Markdown export includes besides each task's name, kind, and date.
-public struct MarkdownOptions: Sendable, Hashable {
-    /// Problem, why, solution, impact, difficulties.
-    public var story: Bool
-    public var metrics: Bool
-    public var linksAndTags: Bool
-
-    public init(story: Bool = true, metrics: Bool = true, linksAndTags: Bool = true) {
-        self.story = story
-        self.metrics = metrics
-        self.linksAndTags = linksAndTags
-    }
-}
-
 /// Plain Markdown for a CV or a review: one board, one year, or one task. Boards come newest
-/// first, as in the sidebar; tasks within a board come oldest first, so they read as a story.
-/// Dates use English month names, whatever the Mac's language, so the file is the same everywhere.
+/// first, as in the sidebar; within a board, tasks are grouped by the month they start, oldest
+/// first, so they read as a story. A task with a story or metrics is written out under its own
+/// heading and ends with a rule; any other task is one list line. Dates use English month
+/// names, whatever the Mac's language, so the file is the same everywhere.
 public enum MarkdownExport {
-    /// `# Board`, its period, then each task as `##`.
+    /// `# Board`, then each month as `##`, its written-up tasks as `###`.
     public static func board(
         _ board: Board,
         entries: [Entry],
         options: MarkdownOptions = MarkdownOptions(),
         exportedOn: DayDate
     ) -> String {
-        let tasks = chronological(entries.filter { $0.boardId == board.id && !$0.isDeleted })
-        var lines = ["# \(inline(board.name))", "", "\(board.period(format)) · \(tasks.count.counted("task"))", ""]
-        lines.append("Exported from Tenure on \(format(exportedOn)).")
-        for entry in tasks {
-            lines.append("")
-            lines += entryLines(entry, level: 2, options: options)
-        }
-        return finish(lines)
+        write(ExportOutline.board(board, entries: entries, options: options, exportedOn: exportedOn))
     }
 
-    /// `# Year`, then each board with tasks dated in that year as `##`, its tasks as `###`.
-    /// A task counts when any day from its date to its end date falls in the year.
-    /// `boardId` limits it to one board.
+    /// `# Year`, then each board with tasks dated in that year as `##`, its months as `###`,
+    /// its written-up tasks as `####`. A task counts when any day from its date to its end date
+    /// falls in the year. `boardId` limits it to one board.
     public static func year(
         _ year: Int,
         boards: [Board],
@@ -47,25 +28,22 @@ public enum MarkdownExport {
         exportedOn: DayDate
     ) -> String {
         let groups = yearGroups(year, boards: boards, entries: entries, boardId: boardId)
-        return grouped(String(year), groups, options: options, exportedOn: exportedOn)
+        return write(ExportOutline.year(year, groups: groups, options: options, exportedOn: exportedOn))
     }
 
-    /// Every board, newest first, as `##` under `# Tenure`, its tasks as `###`.
+    /// Every board, newest first, as `##` under `# Tenure`, its months as `###`.
     public static func all(
         boards: [Board],
         entries: [Entry],
         options: MarkdownOptions = MarkdownOptions(),
         exportedOn: DayDate
     ) -> String {
-        let groups = boards.filter { !$0.isDeleted }.sorted(by: Board.timelineOrder).map { board in
-            (board: board, entries: chronological(entries.filter { $0.boardId == board.id && !$0.isDeleted }))
-        }
-        return grouped("Tenure", groups, options: options, exportedOn: exportedOn)
+        write(ExportOutline.all(boards: boards, entries: entries, options: options, exportedOn: exportedOn))
     }
 
-    /// One task as `#`, for the clipboard.
+    /// One task as `#`, its story parts as `##`, for the clipboard.
     public static func entry(_ entry: Entry, options: MarkdownOptions = MarkdownOptions()) -> String {
-        finish(entryLines(entry, level: 1, options: options))
+        entryBlocks(entry, level: 1, year: nil, options: options).joined(separator: "\n\n") + "\n"
     }
 
     /// Tasks that `year(_:...)` would export, per board; boards with none are left out.
@@ -80,7 +58,7 @@ public enum MarkdownExport {
             .sorted(by: Board.timelineOrder)
             .compactMap { board in
                 let tasks = entries.filter { $0.boardId == board.id && !$0.isDeleted && $0.touches(year) }
-                return tasks.isEmpty ? nil : (board, chronological(tasks))
+                return tasks.isEmpty ? nil : (board, ExportOutline.chronological(tasks))
             }
     }
 
@@ -100,88 +78,136 @@ public enum MarkdownExport {
 
     // MARK: Pieces
 
-    private static func grouped(
-        _ title: String,
-        _ groups: [(board: Board, entries: [Entry])],
-        options: MarkdownOptions,
-        exportedOn: DayDate
-    ) -> String {
-        let total = groups.reduce(0) { $0 + $1.entries.count }
-        var lines = [
-            "# \(title)", "",
-            "Exported from Tenure on \(format(exportedOn)). \(total.counted("task")) from \(groups.count.counted("board")).",
-        ]
-        for group in groups {
-            lines += ["", "## \(inline(group.board.name))", "", group.board.period(format)]
-            for entry in group.entries {
-                lines.append("")
-                lines += entryLines(entry, level: 3, options: options)
+    /// Blocks of Markdown, joined by blank lines; list lines in a row stay one list.
+    private static func write(_ outline: ExportOutline) -> String {
+        let options = outline.options
+        let entries = outline.entries
+        var blocks = ["# \(inline(outline.title))"]
+        let exported = "Exported from Tenure on \(ExportText.format(outline.exportedOn))"
+        if outline.scope == .board, let section = outline.sections.first {
+            blocks.append("\(section.board.period(ExportText.format)) · \(section.count.counted("task"))")
+            blocks.append(exported)
+        } else {
+            blocks.append(
+                "\(exported) · \(entries.count.counted("task")) · \(outline.sections.count.counted("board"))"
+            )
+        }
+        if let kinds = ExportText.kindLine(entries, options) {
+            blocks.append(kinds)
+        }
+        let monthLevel = outline.scope == .board ? 2 : 3
+        for section in outline.sections {
+            if outline.scope != .board {
+                let year = outline.year.map { " in \($0)" } ?? ""
+                blocks.append("## \(inline(section.board.name))")
+                blocks.append("\(section.board.period(ExportText.format)) · \(section.count.counted("task"))\(year)")
+            }
+            for month in section.months {
+                blocks.append("\(String(repeating: "#", count: monthLevel)) \(ExportText.title(month.month))")
+                var list: [String] = []
+                for entry in month.entries {
+                    guard ExportText.isWrittenUp(entry, options) else {
+                        list.append(listLine(entry, year: outline.year, options: options))
+                        continue
+                    }
+                    if !list.isEmpty {
+                        blocks.append(list.joined(separator: "\n"))
+                        list = []
+                    }
+                    blocks += entryBlocks(entry, level: monthLevel + 1, year: outline.year, options: options)
+                    blocks.append("---")
+                }
+                if !list.isEmpty {
+                    blocks.append(list.joined(separator: "\n"))
+                }
             }
         }
-        return finish(lines)
+        return blocks.joined(separator: "\n\n") + "\n"
     }
 
-    static func entryLines(_ entry: Entry, level: Int, options: MarkdownOptions) -> [String] {
-        let heading = String(repeating: "#", count: level)
-        var lines = ["\(heading) \(inline(entry.displayName))", ""]
-        var facts = [entry.type.title, entry.period(format)]
-        if options.linksAndTags, let link = entry.link?.trimmingCharacters(in: .whitespaces), !link.isEmpty {
-            facts.append(link.contains("://") ? "<\(link)>" : inline(link))
+    /// `- **Name** · Dev · 6 Jan · [ZPLA-4926](https://...)`
+    private static func listLine(_ entry: Entry, year: Int?, options: MarkdownOptions) -> String {
+        let facts =
+            ["**\(inline(entry.displayName))**", entry.type.title] + details(entry, year: year, options: options)
+        return "- " + facts.joined(separator: " · ")
+    }
+
+    /// The date, then the link and tags when the options include them.
+    private static func details(_ entry: Entry, year: Int?, options: MarkdownOptions) -> [String] {
+        var facts = [ExportText.period(entry, year: year)]
+        guard options.linksAndTags else { return facts }
+        if let link = ExportText.link(entry) {
+            if let href = link.href, let key = link.key, !href.contains("("), !href.contains(")") {
+                facts.append("[\(key)](\(href))")
+            } else if link.text.contains("://") {
+                facts.append("<\(link.text)>")
+            } else {
+                facts.append(inline(link.text))
+            }
         }
-        lines.append(facts.joined(separator: " · "))
-        if options.linksAndTags, !entry.tags.isEmpty {
-            lines.append("")
-            lines.append("Tags: " + entry.tags.map(inline).joined(separator: ", "))
+        let tags = entry.tags.map { inline($0).replacingOccurrences(of: "`", with: "'") }.filter { !$0.isEmpty }
+        if !tags.isEmpty {
+            facts.append(tags.map { "`\($0)`" }.joined(separator: " "))
         }
+        return facts
+    }
+
+    /// A written-up task: heading, a quoted line of facts, the story, the metrics.
+    private static func entryBlocks(_ entry: Entry, level: Int, year: Int?, options: MarkdownOptions) -> [String] {
+        var blocks = [
+            "\(String(repeating: "#", count: level)) \(inline(entry.displayName))",
+            "> "
+                + (["**\(entry.type.title)**"] + details(entry, year: year, options: options)).joined(separator: " · "),
+        ]
         if options.story {
             for (part, text) in entry.story {
-                lines += ["", "**\(part.title)**", "", text.trimmingCharacters(in: .whitespacesAndNewlines)]
+                blocks.append("\(String(repeating: "#", count: level + 1)) \(part.title)")
+                blocks.append(text.trimmingCharacters(in: .whitespacesAndNewlines))
             }
         }
         if options.metrics, !entry.metrics.isEmpty {
-            lines += ["", "| Metric | Before | After | Change | Note |", "|---|---|---|---|---|"]
-            for metric in entry.metrics {
-                let cells = [
-                    metric.label,
-                    metric.before.map { metric.withUnit($0) } ?? "",
-                    metric.withUnit(metric.after),
-                    metric.changeText ?? "",
-                    metric.note ?? "",
-                ]
-                lines.append("| " + cells.map(cell).joined(separator: " | ") + " |")
-            }
+            blocks += metricBlocks(entry.metrics)
         }
-        return lines
+        return blocks
     }
 
-    static func format(_ day: DayDate) -> String {
-        "\(day.day) \(months[day.month - 1]) \(day.year)"
-    }
-
-    static func format(_ month: YearMonth) -> String {
-        "\(months[month.month - 1]) \(month.year)"
-    }
-
-    private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-
-    private static func chronological(_ entries: [Entry]) -> [Entry] {
-        entries.sorted { lhs, rhs in
-            if lhs.date != rhs.date { return lhs.date < rhs.date }
-            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+    /// A table without the columns no metric fills, then each note in italics.
+    private static func metricBlocks(_ metrics: [Metric]) -> [String] {
+        let hasBefore = metrics.contains { $0.before != nil }
+        let hasChange = metrics.contains { $0.changeText != nil }
+        var header = ["Metric"]
+        if hasBefore { header.append("Before") }
+        header.append("After")
+        if hasChange { header.append("Change") }
+        var rows = [row(header), "|" + String(repeating: "---|", count: header.count)]
+        for metric in metrics {
+            var cells = [metric.label]
+            if hasBefore { cells.append(metric.before.map { metric.withUnit($0) } ?? "") }
+            cells.append(metric.withUnit(metric.after))
+            if hasChange { cells.append(metric.changeText ?? "") }
+            rows.append(row(cells.map(cell)))
         }
+        var blocks = [rows.joined(separator: "\n")]
+        for metric in metrics {
+            let note = inline(metric.note ?? "")
+            guard !note.isEmpty else { continue }
+            let label = inline(metric.label)
+            blocks.append(label.isEmpty ? "*\(note)*" : "*\(label): \(note)*")
+        }
+        return blocks
+    }
+
+    private static func row(_ cells: [String]) -> String {
+        "| " + cells.joined(separator: " | ") + " |"
     }
 
     /// One line of text: newlines would break a heading or a list.
     private static func inline(_ text: String) -> String {
-        text.components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        ExportText.inline(text)
     }
 
     /// A table cell: one line, pipes escaped.
     private static func cell(_ text: String) -> String {
         inline(text).replacingOccurrences(of: "|", with: "\\|")
-    }
-
-    private static func finish(_ lines: [String]) -> String {
-        lines.joined(separator: "\n") + "\n"
     }
 }

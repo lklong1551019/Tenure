@@ -1,13 +1,36 @@
 // Port of Packages/Domain/Sources/Export/MarkdownExport.swift. Plain Markdown for a CV or a
-// review: one board, one year, everything, or one task. Boards come newest first; tasks
-// within a board oldest first, so they read as a story. Dates use English month names, so the
-// file is the same everywhere.
-import { compareDayDate, type DayDate, type YearMonth } from './calendar'
+// review: one board, one year, everything, or one task. Boards come newest first; within a
+// board, tasks are grouped by the month they start, oldest first. A task with a story or
+// metrics is written out under its own heading and ends with a rule; any other task is one
+// list line. Dates use English month names, so the file is the same everywhere.
+import type { DayDate } from './calendar'
+import {
+  allOutline,
+  boardOutline,
+  chronological,
+  formatDay,
+  formatMonth,
+  fullOptions,
+  type Group,
+  inline,
+  isWrittenUp,
+  kindLine,
+  type MarkdownOptions,
+  monthTitle,
+  type Outline,
+  outlineEntries,
+  outlineYear,
+  period,
+  sectionCount,
+  taskLink,
+  yearOutline,
+} from './exportOutline'
 import {
   type Board,
   type Entry,
   entryTypeTitle,
   isDeleted,
+  type Metric,
   timelineOrder,
   type Uuid,
 } from './model'
@@ -15,7 +38,6 @@ import {
   boardPeriod,
   counted,
   displayName,
-  entryPeriod,
   entryYears,
   metricChangeText,
   story,
@@ -23,45 +45,19 @@ import {
   touches,
   withUnit,
 } from './story'
-import { compareNames, lines, trimmingWhitespace, trimmingWhitespaceAndNewlines } from './text'
+import { trimmingWhitespace, trimmingWhitespaceAndNewlines } from './text'
 
-/** What an export includes besides each task's name, kind, and date. */
-export interface MarkdownOptions {
-  /** Problem, why, solution, impact, difficulties. */
-  readonly story: boolean
-  readonly metrics: boolean
-  readonly linksAndTags: boolean
-}
-
-export const fullOptions: MarkdownOptions = { story: true, metrics: true, linksAndTags: true }
-
-interface Group {
-  readonly board: Board
-  readonly entries: readonly Entry[]
-}
-
-/** `# Board`, its period, then each task as `##`. */
+/** `# Board`, then each month as `##`, its written-up tasks as `###`. */
 export function exportBoard(
   board: Board,
   entries: readonly Entry[],
   exportedOn: DayDate,
   options = fullOptions,
 ): string {
-  const tasks = chronological(entries.filter((e) => e.boardId === board.id && !isDeleted(e)))
-  const out = [
-    `# ${inline(board.name)}`,
-    '',
-    `${boardPeriod(board, formatMonth)} · ${counted(tasks.length, 'task')}`,
-    '',
-    `Exported from Tenure on ${formatDay(exportedOn)}.`,
-  ]
-  for (const entry of tasks) {
-    out.push('', ...entryLines(entry, 2, options))
-  }
-  return finish(out)
+  return write(boardOutline(board, entries, options, exportedOn))
 }
 
-/** `# Year`, then each board with tasks in that year as `##`, its tasks as `###`. */
+/** `# Year`, then each board with tasks in that year as `##`, its months as `###`. */
 export function exportYear(
   year: number,
   boards: readonly Board[],
@@ -70,29 +66,22 @@ export function exportYear(
   options = fullOptions,
   boardId?: Uuid,
 ): string {
-  return grouped(String(year), yearGroups(year, boards, entries, boardId), options, exportedOn)
+  return write(yearOutline(year, yearGroups(year, boards, entries, boardId), options, exportedOn))
 }
 
-/** Every board, newest first, as `##` under `# Tenure`, its tasks as `###`. */
+/** Every board, newest first, as `##` under `# Tenure`, its months as `###`. */
 export function exportAll(
   boards: readonly Board[],
   entries: readonly Entry[],
   exportedOn: DayDate,
   options = fullOptions,
 ): string {
-  const groups = boards
-    .filter((board) => !isDeleted(board))
-    .sort(timelineOrder)
-    .map((board) => ({
-      board,
-      entries: chronological(entries.filter((e) => e.boardId === board.id && !isDeleted(e))),
-    }))
-  return grouped('Tenure', groups, options, exportedOn)
+  return write(allOutline(boards, entries, options, exportedOn))
 }
 
-/** One task as `#`, for the clipboard. */
+/** One task as `#`, its story parts as `##`, for the clipboard. */
 export function exportEntry(entry: Entry, options = fullOptions): string {
-  return finish(entryLines(entry, 1, options))
+  return entryBlocks(entry, 1, undefined, options).join('\n\n') + '\n'
 }
 
 /** Tasks that `exportYear` would include, per board; boards with none are left out. */
@@ -129,77 +118,135 @@ export function fileName(title: string): string {
   return cleaned === '' ? 'Tenure' : cleaned
 }
 
-function grouped(
-  title: string,
-  groups: readonly Group[],
-  options: MarkdownOptions,
-  exportedOn: DayDate,
-): string {
-  const total = groups.reduce((sum, group) => sum + group.entries.length, 0)
-  const out = [
-    `# ${title}`,
-    '',
-    `Exported from Tenure on ${formatDay(exportedOn)}. ${counted(total, 'task')} from ${counted(groups.length, 'board')}.`,
-  ]
-  for (const group of groups) {
-    out.push('', `## ${inline(group.board.name)}`, '', boardPeriod(group.board, formatMonth))
-    for (const entry of group.entries) {
-      out.push('', ...entryLines(entry, 3, options))
+/** Blocks of Markdown, joined by blank lines; list lines in a row stay one list. */
+function write(outline: Outline): string {
+  const { options } = outline
+  const entries = outlineEntries(outline)
+  const year = outlineYear(outline)
+  const isBoard = outline.scope.kind === 'board'
+  const blocks = [`# ${inline(outline.title)}`]
+  const exported = `Exported from Tenure on ${formatDay(outline.exportedOn)}`
+  const first = outline.sections[0]
+  if (isBoard && first) {
+    blocks.push(
+      `${boardPeriod(first.board, formatMonth)} · ${counted(sectionCount(first), 'task')}`,
+    )
+    blocks.push(exported)
+  } else {
+    blocks.push(
+      `${exported} · ${counted(entries.length, 'task')} · ${counted(outline.sections.length, 'board')}`,
+    )
+  }
+  const kindsLine = kindLine(entries, options)
+  if (kindsLine !== undefined) blocks.push(kindsLine)
+  const monthLevel = isBoard ? 2 : 3
+  for (const section of outline.sections) {
+    if (!isBoard) {
+      const inYear = year === undefined ? '' : ` in ${year}`
+      blocks.push(`## ${inline(section.board.name)}`)
+      blocks.push(
+        `${boardPeriod(section.board, formatMonth)} · ${counted(sectionCount(section), 'task')}${inYear}`,
+      )
+    }
+    for (const month of section.months) {
+      blocks.push(`${'#'.repeat(monthLevel)} ${monthTitle(month.month)}`)
+      let list: string[] = []
+      for (const entry of month.entries) {
+        if (!isWrittenUp(entry, options)) {
+          list.push(listLine(entry, year, options))
+          continue
+        }
+        if (list.length > 0) {
+          blocks.push(list.join('\n'))
+          list = []
+        }
+        blocks.push(...entryBlocks(entry, monthLevel + 1, year, options), '---')
+      }
+      if (list.length > 0) blocks.push(list.join('\n'))
     }
   }
-  return finish(out)
+  return blocks.join('\n\n') + '\n'
 }
 
-export function entryLines(entry: Entry, level: number, options: MarkdownOptions): string[] {
-  const out = [`${'#'.repeat(level)} ${inline(displayName(entry))}`, '']
-  const facts = [entryTypeTitle(entry.type), entryPeriod(entry, formatDay)]
-  const link = entry.link === undefined ? '' : trimmingWhitespace(entry.link)
-  if (options.linksAndTags && link !== '') {
-    facts.push(link.includes('://') ? `<${link}>` : inline(link))
+/** `- **Name** · Dev · 6 Jan · [ZPLA-4926](https://...)` */
+function listLine(entry: Entry, year: number | undefined, options: MarkdownOptions): string {
+  const facts = [
+    `**${inline(displayName(entry))}**`,
+    entryTypeTitle(entry.type),
+    ...details(entry, year, options),
+  ]
+  return '- ' + facts.join(' · ')
+}
+
+/** The date, then the link and tags when the options include them. */
+function details(entry: Entry, year: number | undefined, options: MarkdownOptions): string[] {
+  const facts = [period(entry, year)]
+  if (!options.linksAndTags) return facts
+  const link = taskLink(entry)
+  if (link) {
+    if (link.href !== undefined && link.key !== undefined && !/[()]/.test(link.href)) {
+      facts.push(`[${link.key}](${link.href})`)
+    } else if (link.text.includes('://')) {
+      facts.push(`<${link.text}>`)
+    } else {
+      facts.push(inline(link.text))
+    }
   }
-  out.push(facts.join(' · '))
-  if (options.linksAndTags && entry.tags.length > 0) {
-    out.push('', 'Tags: ' + entry.tags.map(inline).join(', '))
-  }
+  const tags = entry.tags.map((tag) => inline(tag).replaceAll('`', "'")).filter((tag) => tag !== '')
+  if (tags.length > 0) facts.push(tags.map((tag) => `\`${tag}\``).join(' '))
+  return facts
+}
+
+/** A written-up task: heading, a quoted line of facts, the story, the metrics. */
+function entryBlocks(
+  entry: Entry,
+  level: number,
+  year: number | undefined,
+  options: MarkdownOptions,
+): string[] {
+  const blocks = [
+    `${'#'.repeat(level)} ${inline(displayName(entry))}`,
+    '> ' + [`**${entryTypeTitle(entry.type)}**`, ...details(entry, year, options)].join(' · '),
+  ]
   if (options.story) {
     for (const { part, text } of story(entry)) {
-      out.push('', `**${storyPartTitles[part]}**`, '', trimmingWhitespaceAndNewlines(text))
+      blocks.push(`${'#'.repeat(level + 1)} ${storyPartTitles[part]}`)
+      blocks.push(trimmingWhitespaceAndNewlines(text))
     }
   }
-  if (options.metrics && entry.metrics.length > 0) {
-    out.push('', '| Metric | Before | After | Change | Note |', '|---|---|---|---|---|')
-    for (const metric of entry.metrics) {
-      const cells = [
-        metric.label,
-        metric.before === undefined ? '' : withUnit(metric, metric.before),
-        withUnit(metric, metric.after),
-        metricChangeText(metric) ?? '',
-        metric.note ?? '',
-      ]
-      out.push('| ' + cells.map(cell).join(' | ') + ' |')
-    }
+  if (options.metrics && entry.metrics.length > 0) blocks.push(...metricBlocks(entry.metrics))
+  return blocks
+}
+
+/** A table without the columns no metric fills, then each note in italics. */
+function metricBlocks(metrics: readonly Metric[]): string[] {
+  const hasBefore = metrics.some((metric) => metric.before !== undefined)
+  const hasChange = metrics.some((metric) => metricChangeText(metric) !== undefined)
+  const header = [
+    'Metric',
+    ...(hasBefore ? ['Before'] : []),
+    'After',
+    ...(hasChange ? ['Change'] : []),
+  ]
+  const rows = [row(header), '|' + '---|'.repeat(header.length)]
+  for (const metric of metrics) {
+    const cells = [metric.label]
+    if (hasBefore) cells.push(metric.before === undefined ? '' : withUnit(metric, metric.before))
+    cells.push(withUnit(metric, metric.after))
+    if (hasChange) cells.push(metricChangeText(metric) ?? '')
+    rows.push(row(cells.map(cell)))
   }
-  return out
+  const blocks = [rows.join('\n')]
+  for (const metric of metrics) {
+    const note = inline(metric.note ?? '')
+    if (note === '') continue
+    const label = inline(metric.label)
+    blocks.push(label === '' ? `*${note}*` : `*${label}: ${note}*`)
+  }
+  return blocks
 }
 
-const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
-/** "12 Mar 2026". */
-export const formatDay = (day: DayDate) => `${day.day} ${months[day.month - 1]} ${day.year}`
-
-/** "Mar 2026". */
-export const formatMonth = (month: YearMonth) => `${months[month.month - 1]} ${month.year}`
-
-function chronological(entries: readonly Entry[]): Entry[] {
-  return [...entries].sort(
-    (lhs, rhs) => compareDayDate(lhs.date, rhs.date) || compareNames(lhs.name, rhs.name),
-  )
-}
-
-/** One line of text: newlines would break a heading or a list. */
-const inline = (text: string) => trimmingWhitespace(lines(text).join(' '))
+const row = (cells: readonly string[]) => '| ' + cells.join(' | ') + ' |'
 
 /** A table cell: one line, pipes escaped. */
 const cell = (text: string) => inline(text).replaceAll('|', '\\|')
-
-const finish = (out: readonly string[]) => out.join('\n') + '\n'

@@ -50,6 +50,15 @@ struct YearExportView: View {
                 }
                 .labelsHidden()
             }
+            LabeledField("Format") {
+                Picker("Format", selection: $draft.format) {
+                    ForEach(ExportFormat.allCases) { format in
+                        Text(format.title).tag(format)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
             LabeledField("Include") {
                 VStack(alignment: .leading, spacing: 6) {
                     Toggle("The story: problem, why, solution, impact, difficulties", isOn: $draft.options.story)
@@ -80,15 +89,19 @@ struct YearExportView: View {
     }
 }
 
-/// The text handed to the save panel.
-struct MarkdownDocument: FileDocument {
+/// The text handed to the save panel, as a `.md` or `.html` file.
+struct ExportDocument: FileDocument {
     static let markdown = UTType(filenameExtension: "md", conformingTo: .plainText) ?? .plainText
-    static let readableContentTypes = [markdown]
+    static let readableContentTypes = [markdown, .html]
 
     let text: String
 
     init(text: String) {
         self.text = text
+    }
+
+    static func contentType(_ format: ExportFormat?) -> UTType {
+        format == .html ? .html : markdown
     }
 
     init(configuration: ReadConfiguration) throws {

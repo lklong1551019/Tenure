@@ -91,8 +91,8 @@ public struct BoardView: View {
         }
         .fileExporter(
             isPresented: Binding(present: $model.exportFile),
-            document: model.exportFile.map { MarkdownDocument(text: $0.text) },
-            contentType: MarkdownDocument.markdown,
+            document: model.exportFile.map { ExportDocument(text: $0.text) },
+            contentType: ExportDocument.contentType(model.exportFile?.format),
             defaultFilename: model.exportFile?.name
         ) { result in
             // Not called on Cancel; the binding clears the file then.
@@ -178,11 +178,13 @@ public struct BoardView: View {
                                 model.selection = .board(board.id)
                                 model.beginImport()
                             }
-                            Button("Export as Markdown...") {
-                                model.selection = .board(board.id)
-                                model.exportCurrent()
+                            ForEach(ExportFormat.allCases) { format in
+                                Button("Export as \(format.title)...") {
+                                    model.selection = .board(board.id)
+                                    model.exportCurrent(as: format)
+                                }
+                                .disabled(model.entryCount(of: board) == 0)
                             }
-                            .disabled(model.entryCount(of: board) == 0)
                             Button("Delete board...", role: .destructive) { pendingDelete = .board(board) }
                         }
                 }
@@ -324,10 +326,14 @@ public struct BoardView: View {
     @ViewBuilder
     private var boardActions: some View {
         Menu {
-            Button(model.selectedBoard.map { "\($0.name) as Markdown..." } ?? "All boards as Markdown...") {
-                model.exportCurrent()
+            ForEach(ExportFormat.allCases) { format in
+                Button(
+                    model.selectedBoard.map { "\($0.name) as \(format.title)..." } ?? "All boards as \(format.title)..."
+                ) {
+                    model.exportCurrent(as: format)
+                }
             }
-            Button("A year as Markdown...") { model.beginYearExport() }
+            Button("A year...") { model.beginYearExport() }
             Divider()
             Button("Copy task as Markdown") { model.copySelectedEntry() }
                 .disabled(model.selectedEntry == nil)
@@ -337,7 +343,7 @@ public struct BoardView: View {
         .menuStyle(.button)
         .fixedSize()
         .disabled(!model.canExport)
-        .help("Export to Markdown")
+        .help("Export to Markdown or HTML")
         Button {
             model.newEntry()
         } label: {

@@ -1,7 +1,8 @@
-import Domain
 import Foundation
 import Persistence
 import Testing
+
+@testable import Domain
 
 /// Fixtures for the web app (`web/`), produced by the Swift code they describe. The web's
 /// codec, merge, fingerprint, query, search, and export are ports of these rules, and its
@@ -107,14 +108,27 @@ struct WebFixtureTests {
         let day = DayDate(year: 2026, month: 10, day: 31)
         let bare = MarkdownOptions(story: false, metrics: false, linksAndTags: false)
         var cases = [
-            ExportCase(name: "all", markdown: MarkdownExport.all(boards: boards, entries: entries, exportedOn: day)),
+            ExportCase(
+                name: "all",
+                markdown: MarkdownExport.all(boards: boards, entries: entries, exportedOn: day),
+                html: HTMLExport.all(boards: boards, entries: entries, exportedOn: day)
+            ),
             ExportCase(
                 name: "year 2026",
-                markdown: MarkdownExport.year(2026, boards: boards, entries: entries, exportedOn: day)
+                markdown: MarkdownExport.year(2026, boards: boards, entries: entries, exportedOn: day),
+                html: HTMLExport.year(2026, boards: boards, entries: entries, exportedOn: day)
             ),
             ExportCase(
                 name: "year 2026 one board, bare",
                 markdown: MarkdownExport.year(
+                    2026,
+                    boards: boards,
+                    entries: entries,
+                    boardId: Samples.current.id,
+                    options: bare,
+                    exportedOn: day
+                ),
+                html: HTMLExport.year(
                     2026,
                     boards: boards,
                     entries: entries,
@@ -128,12 +142,15 @@ struct WebFixtureTests {
             cases.append(
                 ExportCase(
                     name: "board \(board.name)",
-                    markdown: MarkdownExport.board(board, entries: entries, exportedOn: day)
+                    markdown: MarkdownExport.board(board, entries: entries, exportedOn: day),
+                    html: HTMLExport.board(board, entries: entries, exportedOn: day)
                 )
             )
         }
         for entry in entries where !entry.isDeleted {
-            cases.append(ExportCase(name: "entry \(entry.id.uuidString)", markdown: MarkdownExport.entry(entry)))
+            cases.append(
+                ExportCase(name: "entry \(entry.id.uuidString)", markdown: MarkdownExport.entry(entry), html: nil)
+            )
         }
         let years = MarkdownExport.years(of: entries)
         let fileNames = ["Zalo", "a/b:c?", "  ", "Tenure 2026", "line\nbreak"].map {
@@ -158,7 +175,15 @@ struct WebFixtureTests {
                     exports: cases,
                     years: years,
                     fileNames: fileNames,
-                    metrics: metrics
+                    metrics: metrics,
+                    inline: Samples.inlineTexts.map { InlineCase(text: $0, html: HTMLExport.inlineHTML($0)) },
+                    links: Samples.links.map {
+                        LinkCase(
+                            text: $0,
+                            href: ExportText.href($0),
+                            key: ExportText.href($0).flatMap(ExportText.ticketKey)
+                        )
+                    }
                 )
             )
         )
@@ -235,6 +260,19 @@ private struct QueryFixture: Encodable {
 private struct ExportCase: Encodable {
     let name: String
     let markdown: String
+    /// Nil for a single task, which has no HTML form.
+    let html: String?
+}
+
+private struct InlineCase: Encodable {
+    let text: String
+    let html: String
+}
+
+private struct LinkCase: Encodable {
+    let text: String
+    let href: String?
+    let key: String?
 }
 
 private struct FileNameCase: Encodable {
@@ -257,6 +295,8 @@ private struct ExportFixture: Encodable {
     let years: [Int]
     let fileNames: [FileNameCase]
     let metrics: [MetricCase]
+    let inline: [InlineCase]
+    let links: [LinkCase]
 }
 
 // MARK: Samples
@@ -628,5 +668,27 @@ private enum Samples {
         ("18", "10", "ms"), ("1.8", "0.9", "s"), ("100", "112", nil), ("200", "201", nil), ("1000", "1001", nil),
         ("0", "5", nil), (nil, "5", nil), ("18ms", "10", nil), ("1,200", "1,350", " "), (" 18 ", " 9 ", nil),
         ("-4", "-2", nil), ("3", "3", nil), ("1", "1.0001", nil), ("p50", "p90", nil),
+    ]
+
+    /// Story text for the inline Markdown reader: markup, stray markers, HTML, unsafe links,
+    /// characters outside the Basic Multilingual Plane.
+    static let inlineTexts = [
+        "a **b** *c* `d` [e](https://x.example/e)",
+        "<B>bold</b><br>next <i>it</i> <code>x < y</code>",
+        "<img src=x onerror=alert(1)> & \"quoted\" 'single'",
+        "a * b, 2*3, snake_case_name, **open, _under_ __double__ ***both***",
+        "\\*escaped\\* \\[not](link) ``empty`` `unclosed",
+        "[js](javascript:alert(1)) [file](file:///etc) [creds](https://u:p@x.example) [ok](HTTP://X.example/a?b=c)",
+        "[**bold** link](https://x.example) [no target]() [spaced](https://x.example/a b)",
+        "- one\n- two\n\n  three\t*tab*",
+        "😀 **ok 😀** *😀* _😀_ `😀`",
+        "a\u{00A0}*b* *\u{00A0}c* x*y*z 1_2_3",
+    ]
+
+    static let links = [
+        "https://za-jira.zalo.services/browse/ZPLA-6280", "https://jira.example.com/browse/T-1?a=b&c=d",
+        "https://x.example/ZPLA-1/", "https://x.example/zpla-1", "https://x.example/A-1-2", "https://ZPLA-1",
+        "HTTPS://X.example/B_2-3#frag", "http://x.example", "https://", "https:///a", "https://u@x.example",
+        "https://x.example/a b", "https://x.example/\"x", "ftp://x.example/A-1", "jira/T-9", "x.example/A-1",
     ]
 }
